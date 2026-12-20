@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Журнал под рукой</title>
+<title>Proxy</title>
 <meta name="theme-color" content="#080D12" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#EDF2F6" media="(prefers-color-scheme: light)">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -20,7 +20,7 @@ try{
 </script>
 <style>
 /* ═══════════════════════════════════════════════════════════════
-   Журнал под рукой — refined dark notebook UI
+   Proxy — refined dark notebook UI
    Concept: grid paper + soft light blobs + per-subject colour threads
    ═══════════════════════════════════════════════════════════════ */
 
@@ -337,7 +337,7 @@ input[type="file"]{font:14px var(--font-body);color:var(--ink);max-width:100%}
 .spark .area{fill:var(--sc-soft);animation:fadein 1s .5s backwards}
 .spark .ln{fill:none;stroke:var(--sc);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1 1;animation:draw 1.3s cubic-bezier(.3,.7,.2,1) .2s backwards}
 .spark .thr{stroke:var(--bad);stroke-width:1;stroke-dasharray:3 4;opacity:.7;fill:none}
-.spark .end{fill:var(--sc);animation:pop .5s 1.15s backwards}
+.spark .end{fill:var(--sc);transform-box:fill-box;transform-origin:center;animation:pop .5s 1.15s backwards}
 .sparknote{font-size:12px;color:var(--mute);margin:4px 0 0}
 .tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius-sm)}
 table{border-collapse:collapse;width:100%;min-width:540px;font-size:14px}
@@ -364,12 +364,75 @@ td.att{white-space:nowrap}
   body{padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}
 }
 
+/* ── Navigation: dock, folding, row limits, back-to-top ── */
+#secTop,#secSched,#secIss,#secHw,#secGr{scroll-margin-top:86px}
+.dock{position:sticky;top:max(10px,env(safe-area-inset-top,0px));z-index:40;display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--line);border-radius:14px;overflow:hidden;
+  background:var(--surface);background:color-mix(in srgb,var(--surface) 78%,transparent);
+  -webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5);transition:box-shadow .3s,border-color .3s}
+.dock.stuck{border-color:var(--line-2);box-shadow:var(--shadow-sm)}
+.dock::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,var(--accent),var(--accent-2));transform-origin:left;transform:scaleX(var(--p,0))}
+.dock-brand{flex:none;width:0;margin-right:-8px;padding:0;border:0;background:none;opacity:0;overflow:hidden;cursor:pointer;transition:width .3s,opacity .3s,margin .3s}
+.dock.stuck .dock-brand{width:32px;margin-right:0;opacity:1}
+.dock-brand .logo{width:32px;height:32px;border-radius:9px;padding:0 7px;gap:3px;box-shadow:none}
+.dock-links{display:flex;gap:4px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+.dock-links::-webkit-scrollbar{display:none}
+.dock-links a{display:inline-flex;align-items:center;gap:7px;padding:9px 12px;border-radius:10px;font:600 14px/1 var(--font-body);color:var(--mute);text-decoration:none;white-space:nowrap;transition:color .2s,background .2s,transform .15s}
+.dock-links a:hover{color:var(--ink);background:var(--surface-2)}
+.dock-links a:active{transform:scale(.96)}
+.dock-links a.active{color:var(--accent);background:var(--accent-soft)}
+.dock-links a:focus-visible{outline:3px solid var(--accent);outline-offset:-2px}
+.dock-links kbd{font:500 11px/1 var(--font-mono);padding:3px 5px;border:1px solid var(--line-2);border-radius:5px;background:var(--bg);color:var(--mute-2)}
+.dock-links a.active kbd{color:var(--accent);border-color:currentColor}
+.dock-n{min-width:18px;padding:3px 6px;border-radius:99px;background:var(--surface-3);color:var(--ink);font:600 11px/1 var(--font-mono);text-align:center}
+.dock-n.bad{background:var(--bad-soft);color:var(--bad)}
+.dock-n:empty{display:none}
+.dock-tools{display:flex;gap:6px;flex:none}
+.dock-btn{display:inline-flex;align-items:center;gap:7px;padding:9px 12px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface-2);font:600 13px/1 var(--font-body);color:var(--ink);cursor:pointer;transition:transform .15s,border-color .2s}
+.dock-btn:hover{border-color:var(--accent)}
+.dock-btn:active{transform:scale(.95)}
+.dock-btn svg{width:16px;height:16px;flex:none}
+.dock-btn.icon{padding:9px}
+.fold-btn{display:inline-flex;align-items:center;gap:8px;margin:0;padding:0;border:0;background:none;font:inherit;letter-spacing:inherit;color:inherit;text-align:left;cursor:pointer}
+.fold-btn svg{width:18px;height:18px;flex:none;color:var(--mute);transition:transform .35s cubic-bezier(.3,.8,.3,1),color .2s}
+.fold-btn:hover svg{color:var(--accent)}
+.fold-sum{display:none;margin-left:10px;font:500 13px/1 var(--font-mono);color:var(--mute);vertical-align:middle}
+.panel.folded .fold-btn svg{transform:rotate(-90deg)}
+.panel.folded .fold-sum{display:inline}
+.panel-head{transition:margin .3s}
+.panel.folded .panel-head{margin-bottom:0}
+.fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows .4s cubic-bezier(.3,.8,.3,1)}
+.fold>.fold-in{min-height:0;overflow:hidden;margin:-3px -4px;padding:3px 4px;transition:margin .4s cubic-bezier(.3,.8,.3,1),padding .4s cubic-bezier(.3,.8,.3,1)}
+.panel.folded .fold>.fold-in{margin-block:0;padding-block:0}
+.panel.folded .fold{grid-template-rows:0fr}
+.cut{display:none!important}
+.morebar{display:flex;justify-content:center;margin-top:12px}
+.morebar[hidden]{display:none}
+.more-btn{padding:11px 16px;border:1px solid transparent;border-radius:10px;background:var(--accent-soft);font:600 14px/1 var(--font-body);color:var(--accent);cursor:pointer;transition:transform .15s,border-color .2s}
+.more-btn:hover{border-color:var(--accent);transform:translateY(-1px)}
+.to-top{position:fixed;z-index:45;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));width:52px;height:52px;display:grid;place-items:center;padding:0;border:1px solid var(--line-2);border-radius:50%;background:var(--surface);color:var(--ink);box-shadow:var(--shadow-sm);cursor:pointer;
+  opacity:0;visibility:hidden;transform:translateY(14px) scale(.8);transition:opacity .3s,transform .35s cubic-bezier(.3,.9,.3,1.2),visibility 0s .35s,color .2s,border-color .2s}
+.to-top.show{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+.to-top:hover{color:var(--accent);border-color:var(--accent)}
+.to-top:active{transform:scale(.92)}
+.to-top .ring{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);transform:rotate(-90deg);pointer-events:none}
+.to-top .ring circle{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:1 1;stroke-dashoffset:1}
+.to-top .arrow{width:20px;height:20px}
+.bottom-nav a.active{color:var(--accent);background:var(--accent-soft)}
+@media (max-width:1000px){.dock-links kbd{display:none}}
+@media (max-width:860px){.dock-btn .lbl{display:none}.dock-btn{padding:9px}}
+@media (max-width:640px){
+  .dock{display:none}
+  #secTop,#secSched,#secIss,#secHw,#secGr{scroll-margin-top:14px}
+  .to-top{bottom:calc(78px + env(safe-area-inset-bottom,0px));width:46px;height:46px}
+}
+
 /* ── Reduced motion ── */
 
 .hw-wrap{border-top:1px solid var(--line);animation:rowin .5s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i,0)*45ms)}
 .hw-wrap:first-child{border-top:0}
 .hw{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;padding:13px 0;cursor:pointer}
 .hw-wrap.open .hw{padding-bottom:8px}
+@media (max-width:520px){.hw{grid-template-columns:minmax(0,1fr)}}
 .hw-detail{display:none;padding:0 0 14px;animation:fadein .25s}
 .hw-wrap.open .hw-detail{display:block}
 .hw-detail .detail-block{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px 14px;margin:8px 0;font-size:13px;line-height:1.45}
@@ -401,22 +464,36 @@ td.att{white-space:nowrap}
     <div class="brand">
       <div class="logo" aria-hidden="true"><i></i><i></i><i></i></div>
       <div>
-        <h1>Журнал под рукой</h1>
+        <h1>Proxy</h1>
         <div class="who" id="who"></div>
       </div>
     </div>
     <div class="tools">
       <span class="pill" id="source"></span>
       <span class="upd" id="updated"></span>
-      <button class="icon-btn" id="themeBtn" type="button" aria-label="Сменить тему" title="Тема">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>
-      </button>
       <button class="icon-btn" id="settingsBtn" type="button" aria-label="Настройки" title="Настройки" aria-expanded="false" aria-controls="settingsDrawer">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
       </button>
       <button class="ghost" id="dataBtn" type="button" aria-expanded="false" aria-controls="dataPanel">Данные</button>
     </div>
   </header>
+
+  <nav class="dock" id="dock" aria-label="Навигация по разделам">
+    <button class="dock-brand" id="dockBrand" type="button" aria-label="Наверх" title="Наверх"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span></button>
+    <div class="dock-links" id="dockLinks">
+      <a href="#secTop" data-sec="secTop" title="Обзор (1)"><kbd>1</kbd>Обзор</a>
+      <a href="#secSched" data-sec="secSched" title="Расписание (2)"><kbd>2</kbd>Расписание</a>
+      <a href="#secIss" data-sec="secIss" title="Косяки (3)"><kbd>3</kbd>Косяки<span class="dock-n bad" id="dockIss"></span></a>
+      <a href="#secHw" data-sec="secHw" title="Домашки (4)"><kbd>4</kbd>ДЗ<span class="dock-n" id="dockHw"></span></a>
+      <a href="#secGr" data-sec="secGr" title="Оценки (5)"><kbd>5</kbd>Оценки</a>
+    </div>
+    <div class="dock-tools">
+      <button class="dock-btn" id="foldAll" type="button" aria-label="Свернуть все разделы" title="Свернуть все разделы">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9l5-5 5 5M7 15l5 5 5-5"/></svg>
+        <span class="lbl">Свернуть всё</span>
+      </button>
+    </div>
+  </nav>
 
   <!-- Settings drawer -->
   <div class="drawer" id="settingsDrawer">
@@ -463,8 +540,10 @@ td.att{white-space:nowrap}
           <button class="btn ghost-btn" type="button" id="demoBtn">Показать пример</button>
         </div>
         <hr style="border:0;border-top:1px solid var(--line);margin:8px 0">
-        <p class="note"><b>Journal (сдача и файлы ДЗ)</b> — те же данные, что в секретах Actions. Хранятся только у тебя в браузере.</p>
+        <p class="note"><b>Journal (сдача и файлы ДЗ)</b> — введи данные входа и секретный ключ Worker. Пароли и токен не сохраняются; после обновления страницы нужно войти снова.</p>
         <form id="journalForm" class="row">
+          <input id="jProxyUrl" type="url" placeholder="Ссылка Worker из Cloudflare" autocomplete="url" aria-label="Ссылка Cloudflare Worker" style="flex:1 1 300px">
+          <input id="jProxyKey" type="password" placeholder="Секретный ключ Worker" autocomplete="off" aria-label="Секретный ключ Worker" style="flex:1 1 220px">
           <input id="jLogin" type="text" placeholder="Логин Journal" autocomplete="username" aria-label="Логин Journal" style="flex:1 1 140px">
           <input id="jPass" type="password" placeholder="Пароль Journal" autocomplete="current-password" aria-label="Пароль Journal" style="flex:1 1 140px">
           <input id="jKey" type="text" placeholder="application_key" autocomplete="off" aria-label="application_key" style="flex:1 1 160px">
@@ -479,7 +558,7 @@ td.att{white-space:nowrap}
   </div>
 
   <!-- Greeting -->
-  <section class="greet reveal" style="--d:1" aria-live="polite">
+  <section class="greet reveal" id="secTop" style="--d:1" aria-live="polite">
     <p class="kicker" id="kicker"></p>
     <h2 id="greetTitle"></h2>
   </section>
@@ -543,6 +622,12 @@ td.att{white-space:nowrap}
   </section>
 </div>
 
+
+<!-- Back to top -->
+<button class="to-top" id="toTop" type="button" aria-label="Наверх" title="Наверх (T)">
+  <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle id="toTopArc" cx="18" cy="18" r="16.5" pathLength="1"/></svg>
+  <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+</button>
 
 <!-- Mobile bottom nav -->
 <nav class="bottom-nav" aria-label="Разделы">
@@ -817,9 +902,33 @@ td.att{white-space:nowrap}
 
 
   /* ---------- Journal live API (browser) ---------- */
-  var JOURNAL_API = 'https://msapi.top-academy.ru/api/v2';
   var JOURNAL_SITE = 'https://journal.top-academy.ru';
-  var journal = { token: null, connected: false };
+  var journal = { token: null, connected: false, proxyUrl: '', proxyKey: '' };
+
+  function normalizedWorkerUrl(value){
+    var u;
+    try{u=new URL(value);}catch(e){throw new Error('Вставь правильную ссылку Worker из Cloudflare.');}
+    if(u.protocol!=='https:'||!u.hostname.endsWith('.workers.dev')||u.username||u.password||u.search||u.hash||u.pathname!=='/'){
+      throw new Error('Вставь ссылку Cloudflare, которая заканчивается на .workers.dev.');
+    }
+    return u.origin;
+  }
+  function workerHeaders(extra){
+    if(!journal.proxyUrl||!journal.proxyKey) throw new Error('Сначала укажи адрес и ключ Worker.');
+    return Object.assign({'X-Proxy-Key':journal.proxyKey},extra||{});
+  }
+  async function workerFetch(path,opts){
+    opts=opts||{};
+    var headers=workerHeaders(opts.headers||{});
+    var url=journal.proxyUrl+path;
+    var response;
+    try{
+      response=await fetch(url,Object.assign({},opts,{headers:headers,mode:'cors',credentials:'omit',cache:'no-store'}));
+    }catch(e){
+      throw new Error('Не получилось связаться с Worker. Проверь его URL, ключ и что он опубликован.');
+    }
+    return response;
+  }
 
   function setLiveUI(){
     var pill = $('livePill');
@@ -836,12 +945,15 @@ td.att{white-space:nowrap}
     }
   }
   function loadJournalSession(){
+    journal.token=null;
+    journal.connected=false;
     try{
-      var tok = sessionStorage.getItem('jt-jtoken');
-      if(tok){ journal.token = tok; journal.connected = true; }
-      var l = load('jt-jlogin'); if(l && $('jLogin')) $('jLogin').value = l;
-      var k = load('jt-jkey'); if(k && $('jKey')) $('jKey').value = k;
-      var c = load('jt-jcity'); if(c && $('jCity')) $('jCity').value = c;
+      var savedUrl=load('jt-proxy-url');
+      if(savedUrl&&$('jProxyUrl')) $('jProxyUrl').value=savedUrl;
+      sessionStorage.removeItem('jt-jtoken');
+      localStorage.removeItem('jt-jlogin');
+      localStorage.removeItem('jt-jkey');
+      localStorage.removeItem('jt-jcity');
     }catch(e){}
     setLiveUI();
   }
@@ -852,71 +964,74 @@ td.att{white-space:nowrap}
       username: username,
       password: password
     };
-    var r = await fetch(JOURNAL_API + '/auth/login', {
+    var r = await workerFetch('/proxy/login', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'Origin': JOURNAL_SITE,
-        'Referer': JOURNAL_SITE + '/'
-      },
+      headers: {'Content-Type':'application/json'},
       body: JSON.stringify(payload)
     });
-    if(!r.ok){
-      var errText = '';
-      try{ errText = await r.text(); }catch(e){}
-      throw new Error('Вход отклонён ('+r.status+'). '+(errText||'').slice(0,120)+' Если в консоли CORS — API не пускает браузер с GitHub Pages.');
-    }
-    var data = await r.json();
+    var data;
+    try{data=await r.json();}catch(e){data={};}
+    if(!r.ok) throw new Error(data.error || ('Вход не получился ('+r.status+'). Проверь данные и настройки Worker.'));
     var token = data.access_token || data.token;
-    if(!token) throw new Error('Токен не получен');
+    if(!token) throw new Error('Журнал не вернул токен входа.');
     journal.token = token;
     journal.connected = true;
-    try{ sessionStorage.setItem('jt-jtoken', token); }catch(e){}
     setLiveUI();
     return true;
   }
   async function journalFetch(path, opts){
-    if(!journal.token) throw new Error('Сначала войди в Journal во вкладке «Данные»');
-    opts = opts || {};
-    var headers = Object.assign({
-      'Authorization': 'Bearer ' + journal.token,
-      'Accept': 'application/json',
-      'Origin': JOURNAL_SITE,
-      'Referer': JOURNAL_SITE + '/'
-    }, opts.headers || {});
-    var r = await fetch(JOURNAL_API + path, Object.assign({}, opts, { headers: headers }));
-    if(r.status === 401){
-      journal.token = null; journal.connected = false;
-      try{ sessionStorage.removeItem('jt-jtoken'); }catch(e){}
+    if(!journal.token) throw new Error('Сначала войди в Journal во вкладке «Данные».');
+    opts=opts||{};
+    var parsed=new URL(path,'https://msapi.top-academy.ru');
+    var route=null;
+    var query='';
+    if(parsed.pathname==='/homework/operations/list'){
+      route='/proxy/homework';
+      var allowed=['page','type','status'];
+      allowed.forEach(function(k){var v=parsed.searchParams.get(k);if(v!==null){query+=(query?'&':'?')+k+'='+encodeURIComponent(v);}});
+    }else if(parsed.pathname==='/schedule/operations/get-by-date'){
+      route='/proxy/schedule?date_filter='+encodeURIComponent(parsed.searchParams.get('date_filter')||'');
+    }else if(parsed.pathname==='/progress/operations/student-visits'){
+      route='/proxy/visits';
+    }else if(parsed.pathname==='/homework/operations/create'){
+      route='/proxy/homework/submit';
+    }else{
+      throw new Error('Эта операция через сайт не разрешена.');
+    }
+    var headers=Object.assign({'Authorization':'Bearer '+journal.token,'Accept':'application/json'},opts.headers||{});
+    var r=await workerFetch(route+query,Object.assign({},opts,{headers:headers}));
+    if(r.status===401){
+      journal.token=null;journal.connected=false;
+      try{sessionStorage.removeItem('jt-jtoken');}catch(e){}
       setLiveUI();
-      throw new Error('Сессия истекла — войди снова');
+      throw new Error('Вход истёк или ключ Worker неверный. Войди снова.');
     }
     return r;
   }
   async function journalSubmitHw(hwId, answerText, hours, minutes, file){
-    var fd = new FormData();
-    fd.append('id', String(hwId));
-    fd.append('answerText', answerText || '');
-    fd.append('spentTimeHour', String(hours|0).padStart(2,'0'));
-    fd.append('spentTimeMin', String(minutes|0).padStart(2,'0'));
-    if(file) fd.append('file', file, file.name);
-    var r = await journalFetch('/homework/operations/create', { method: 'POST', body: fd });
-    if(r.status === 200 || r.status === 201) return true;
-    var t = '';
-    try{ t = await r.text(); }catch(e){}
-    throw new Error('Сдача не принята ('+r.status+'): '+t.slice(0,200));
+    var fd=new FormData();
+    fd.append('id',String(hwId));
+    fd.append('answerText',answerText||'');
+    fd.append('spentTimeHour',String(hours|0).padStart(2,'0'));
+    fd.append('spentTimeMin',String(minutes|0).padStart(2,'0'));
+    if(file) fd.append('file',file,file.name);
+    var r=await journalFetch('/homework/operations/create',{method:'POST',body:fd});
+    if(r.status===200||r.status===201) return true;
+    var data={};try{data=await r.json();}catch(e){}
+    throw new Error(data.error||('Журнал не принял работу ('+r.status+').'));
   }
-  function downloadUrl(url, name){
+  async function downloadUrl(url,name){
     if(!url) return;
-    var a = document.createElement('a');
-    a.href = url;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    if(name) a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    if(!journal.connected) throw new Error('Сначала войди в Journal.');
+    var response=await workerFetch('/proxy/download?path='+encodeURIComponent(url)+'&name='+encodeURIComponent(name||'download'),{
+      headers:{'Authorization':'Bearer '+journal.token}
+    });
+    if(response.status===401) throw new Error('Вход истёк. Войди в Journal ещё раз.');
+    if(!response.ok){var data={};try{data=await response.json();}catch(e){}throw new Error(data.error||('Не удалось скачать файл ('+response.status+').'));}
+    var blob=await response.blob(), objectUrl=URL.createObjectURL(blob), a=document.createElement('a');
+    a.href=objectUrl;a.download=(name||'download').split(/[\\/]/).pop();
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(objectUrl);},30000);
   }
 
   /* ---------- homework ---------- */
@@ -1022,9 +1137,11 @@ td.att{white-space:nowrap}
       });
     });
     box.querySelectorAll('[data-dl]').forEach(function(btn){
-      btn.addEventListener('click',function(e){
+      btn.addEventListener('click',async function(e){
         e.stopPropagation();
-        downloadUrl(btn.getAttribute('data-dl'), btn.getAttribute('data-name'));
+        say('Скачиваю файл…');
+        try{await downloadUrl(btn.getAttribute('data-dl'),btn.getAttribute('data-name'));say('Файл скачан.');}
+        catch(err){say((err&&err.message)||'Не удалось скачать файл.');}
       });
     });
     box.querySelectorAll('[data-submit-for]').forEach(function(form){
@@ -1317,16 +1434,6 @@ td.att{white-space:nowrap}
     setSettings(open);
     if(open) setDrawer(false);
   });
-  $('themeBtn').addEventListener('click',function(){
-    var cur=document.documentElement.getAttribute('data-theme');
-    if(!cur){cur=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';}
-    var next=cur==='dark'?'light':'dark';
-    document.documentElement.setAttribute('data-theme',next);
-    store('jt-theme',next);
-    $('themeAuto').setAttribute('aria-pressed','false');
-    $('themeDark').setAttribute('aria-pressed',String(next==='dark'));
-    $('themeLight').setAttribute('aria-pressed',String(next==='light'));
-  });
   $('passForm').addEventListener('submit',async function(e){
     e.preventDefault();
     if(!pending){say('Сначала нужен файл с данными: выбери data.enc.json ниже.');return;}
@@ -1352,35 +1459,217 @@ td.att{white-space:nowrap}
     rd.readAsText(f);
   });
   $('demoBtn').addEventListener('click',function(){setData(demoData(),'demo');say('Показан пример.');});
+  /* ---------- navigation: dock, scrollspy, folding, row limits, back-to-top ---------- */
+  function initNav(){
+    var FOLDS=['secSched','secIss','secHw','secGr'];
+    var dock=$('dock'),toTop=$('toTop'),arc=$('toTopArc');
+    var CHEV='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+    var jump=reduce?'instant':'smooth';
+    var folded={};
+    try{folded=JSON.parse(load('jt-folded')||'{}')||{};}catch(e){folded={};}
+
+    function updFoldAll(){
+      var all=FOLDS.every(function(id){var s=$(id);return s&&s.classList.contains('folded');});
+      var b=$('foldAll'),t=all?'Развернуть всё':'Свернуть всё';
+      b.querySelector('.lbl').textContent=t;
+      b.setAttribute('aria-label',t);b.title=t;
+    }
+    function setFold(id,on,quiet){
+      var sec=$(id);if(!sec){return;}
+      sec.classList.toggle('folded',on);
+      var btn=sec.querySelector('.fold-btn'),inner=sec.querySelector('.fold-in');
+      if(btn){btn.setAttribute('aria-expanded',String(!on));}
+      if(inner){if(on){inner.setAttribute('inert','');}else{inner.removeAttribute('inert');}}
+      if(on){folded[id]=1;}else{delete folded[id];}
+      if(!quiet){store('jt-folded',JSON.stringify(folded));setTimeout(spy,460);}
+      updFoldAll();
+    }
+    FOLDS.forEach(function(id){
+      var sec=$(id),head=sec&&sec.querySelector('.panel-head'),h2=head&&head.querySelector('h2');
+      if(!h2){return;}
+      var fold=document.createElement('div');fold.className='fold';fold.id=id+'Body';
+      var inner=document.createElement('div');inner.className='fold-in';
+      fold.appendChild(inner);
+      while(head.nextSibling){inner.appendChild(head.nextSibling);}
+      sec.appendChild(fold);
+      var btn=document.createElement('button');
+      btn.type='button';btn.className='fold-btn';btn.setAttribute('aria-controls',fold.id);
+      while(h2.firstChild){btn.appendChild(h2.firstChild);}
+      btn.insertAdjacentHTML('beforeend',CHEV);
+      h2.appendChild(btn);
+      var sum=document.createElement('span');sum.className='fold-sum';sum.id=id+'Sum';
+      h2.appendChild(sum);
+      btn.addEventListener('click',function(){setFold(id,!sec.classList.contains('folded'));});
+      setFold(id,!!folded[id],true);
+    });
+    $('foldAll').addEventListener('click',function(){
+      var all=FOLDS.every(function(id){return $(id).classList.contains('folded');});
+      FOLDS.forEach(function(id){setFold(id,!all,true);});
+      store('jt-folded',JSON.stringify(folded));
+      setTimeout(spy,460);
+    });
+
+    /* summaries under folded headings and badges in the dock */
+    function setText(id,t){var el=$(id);if(el){el.textContent=t;}}
+    function sums(){
+      if(!state.data){return;}
+      var d=state.data,today=todayISO(),tom=addDays(today,1);
+      var nT=(d.schedule||[]).filter(function(s){return s.date===tom;}).length;
+      setText('secSchedSum','завтра: '+(nT?nT+' '+pl(nT,'пара','пары','пар'):'пар нет'));
+      var iss=computeIssues(d,state.low,today).length;
+      setText('secIssSum',iss?'':'всё чисто');
+      setText('dockIss',iss?String(iss):'');
+      var todo=(d.homework||[]).filter(function(h){return h.status==='todo'||h.status==='overdue';}).length;
+      setText('secHwSum','к сдаче: '+todo);
+      setText('dockHw',todo?String(todo):'');
+      var avg=avgMarks(d.lessons||[]);
+      setText('secGrSum',avg==null?'':'средняя '+fmtNum(avg,1));
+    }
+
+    /* limit long lists: show a few rows, the rest on demand */
+    var LIM={hw:5,gr:8},expanded={};
+    function mkMore(id,after){
+      var bar=document.createElement('div');bar.className='morebar';bar.id=id;bar.hidden=true;
+      var b=document.createElement('button');b.type='button';b.className='more-btn';
+      bar.appendChild(b);after.parentNode.insertBefore(bar,after.nextSibling);
+      return bar;
+    }
+    var hwMore=mkMore('hwMore',$('hwList'));
+    var grMore=mkMore('grMore',document.querySelector('#secGr .tblwrap'));
+    function limit(items,max,key,bar,secId){
+      var n=items.length,open=!!expanded[key],b=bar.firstChild;
+      if(n<=max){items.forEach(function(el){el.classList.remove('cut');});bar.hidden=true;return;}
+      items.forEach(function(el,i){el.classList.toggle('cut',!open&&i>=max);});
+      bar.hidden=false;
+      b.textContent=open?'Показать меньше':'Показать ещё '+(n-max);
+      b.setAttribute('aria-expanded',String(open));
+      b.onclick=function(){
+        expanded[key]=!open;applyLimits();
+        if(open){
+          var r=$(secId).getBoundingClientRect();
+          if(r.top<0){window.scrollTo({top:window.scrollY+r.top-86,behavior:jump});}
+        }
+      };
+    }
+    function applyLimits(){
+      var hw=Array.prototype.filter.call($('hwList').children,function(c){return c.classList.contains('hw-wrap');});
+      limit(hw,LIM.hw,'hw:'+state.hwFilter,hwMore,'secHw');
+      limit(Array.prototype.slice.call($('tbody').rows),LIM.gr,'gr:'+state.subject,grMore,'secGr');
+    }
+    var _rHw=renderHomework,_rGr=renderGrades,_rAll=render;
+    renderHomework=function(t){_rHw(t);applyLimits();};
+    renderGrades=function(){_rGr();applyLimits();};
+    render=function(){_rAll();sums();applyLimits();spy();};
+
+    /* scrollspy */
+    var links=Array.prototype.slice.call(document.querySelectorAll('.dock-links a,.bottom-nav a'));
+    var last=['secTop'];
+    function linkId(a){return a.getAttribute('data-sec')||(a.getAttribute('href')||'').slice(1);}
+    function activeSet(){
+      var L=130,out=[];
+      var so=$('subjOverview'),topEl=(so&&!so.hidden)?so:document.querySelector('.hero');
+      if(topEl.getBoundingClientRect().bottom>L){out.push('secTop');}
+      ['secSched','secIss','secHw','secGr'].forEach(function(id){
+        var r=$(id).getBoundingClientRect();
+        if(r.top<=L&&r.bottom>L){out.push(id);}
+      });
+      if(window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-4){out=['secGr'];}
+      return out.length?out:last;
+    }
+    function spy(){
+      var y=window.scrollY||0,max=Math.max(1,document.documentElement.scrollHeight-window.innerHeight);
+      var p=Math.min(1,y/max);
+      dock.style.setProperty('--p',p.toFixed(4));
+      dock.classList.toggle('stuck',y>40&&dock.getBoundingClientRect().top<=12);
+      toTop.classList.toggle('show',y>500);
+      arc.style.strokeDashoffset=String((1-p).toFixed(4));
+      var set=activeSet();last=set;
+      links.forEach(function(a){
+        var on=set.indexOf(linkId(a))>-1;
+        a.classList.toggle('active',on);
+        if(on){a.setAttribute('aria-current','location');}else{a.removeAttribute('aria-current');}
+      });
+    }
+    var ticking=false;
+    function onScroll(){
+      if(ticking){return;}
+      ticking=true;
+      requestAnimationFrame(function(){ticking=false;spy();});
+    }
+    window.addEventListener('scroll',onScroll,{passive:true});
+    window.addEventListener('resize',onScroll);
+
+    /* navigation */
+    function go(id){
+      if(id==='secTop'){window.scrollTo({top:0,behavior:jump});return;}
+      var el=$(id);if(!el){return;}
+      if(el.classList.contains('folded')){setFold(id,false);}
+      var off=getComputedStyle(dock).display==='none'?14:86;
+      window.scrollTo({top:Math.max(0,el.getBoundingClientRect().top+window.scrollY-off),behavior:jump});
+    }
+    function navClick(e){
+      var a=e.target.closest?e.target.closest('a'):null;
+      if(!a){return;}
+      var id=linkId(a);
+      if(!$(id)){return;}
+      e.preventDefault();go(id);
+    }
+    dock.addEventListener('click',navClick);
+    document.querySelector('.bottom-nav').addEventListener('click',navClick);
+    $('dockBrand').addEventListener('click',function(){go('secTop');});
+    toTop.addEventListener('click',function(){go('secTop');});
+    $('gauges').addEventListener('click',function(e){
+      var t=e.target.closest?e.target.closest('[data-go]'):null;
+      if(t&&$(t.getAttribute('data-go'))&&$(t.getAttribute('data-go')).classList.contains('folded')){
+        setFold(t.getAttribute('data-go'),false);
+      }
+    },true);
+    document.addEventListener('keydown',function(e){
+      if(e.metaKey||e.ctrlKey||e.altKey||e.repeat){return;}
+      var t=e.target,tag=t&&t.tagName;
+      if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||(t&&t.isContentEditable)){return;}
+      var map={Digit1:'secTop',Digit2:'secSched',Digit3:'secIss',Digit4:'secHw',Digit5:'secGr',
+               Numpad1:'secTop',Numpad2:'secSched',Numpad3:'secIss',Numpad4:'secHw',Numpad5:'secGr',KeyT:'secTop'};
+      if(map[e.code]){e.preventDefault();go(map[e.code]);}
+    });
+    spy();
+  }
+  initNav();
   loadJournalSession();
   if($('journalForm')){
     $('journalForm').addEventListener('submit', async function(e){
       e.preventDefault();
-      var login = $('jLogin').value.trim();
-      var pass = $('jPass').value;
-      var key = $('jKey').value.trim();
-      var city = $('jCity').value.trim();
-      if(!login||!pass||!key){ say('Нужны логин, пароль и application_key'); return; }
-      say('Вход в Journal…');
+      var login=$('jLogin').value.trim();
+      var pass=$('jPass').value;
+      var key=$('jKey').value.trim();
+      var city=$('jCity').value.trim();
       try{
-        await journalLogin(login, pass, key, city);
-        store('jt-jlogin', login);
-        store('jt-jkey', key);
-        store('jt-jcity', city||null);
-        say('Journal подключён. Можно сдавать и скачивать ДЗ на сайте.');
-        $('jPass').value = '';
+        journal.proxyUrl=normalizedWorkerUrl($('jProxyUrl').value.trim());
+        store('jt-proxy-url',journal.proxyUrl);
+        journal.proxyKey=$('jProxyKey').value;
+        if(!journal.proxyKey){throw new Error('Вставь секретный ключ Worker из Cloudflare.');}
+        if(!login||!pass||!key){throw new Error('Нужны логин, пароль и application_key.');}
+        say('Вход в Journal…');
+        await journalLogin(login,pass,key,city);
+        $('jLogin').value='';$('jPass').value='';$('jKey').value='';$('jCity').value='';$('jProxyKey').value='';
+        say('Подключено. Теперь можно открывать и сдавать задания.');
         renderHomework(todayISO());
       }catch(err){
-        say((err && err.message) || 'Не удалось войти');
+        journal.token=null;journal.connected=false;journal.proxyKey='';
+        $('jPass').value='';$('jProxyKey').value='';
+        try{sessionStorage.removeItem('jt-jtoken');}catch(e2){}
+        setLiveUI();
+        say((err&&err.message)||'Не удалось войти. Проверь настройки.');
       }
     });
   }
   if($('jLogout')){
-    $('jLogout').addEventListener('click', function(){
-      journal.token = null; journal.connected = false;
-      try{ sessionStorage.removeItem('jt-jtoken'); }catch(e){}
+    $('jLogout').addEventListener('click',function(){
+      journal.token=null;journal.connected=false;journal.proxyKey='';
+      $('jPass').value='';$('jProxyKey').value='';
+      try{sessionStorage.removeItem('jt-jtoken');}catch(e){}
       setLiveUI();
-      say('Вышли из Journal');
+      say('Вышли из Journal.');
       renderHomework(todayISO());
     });
   }
