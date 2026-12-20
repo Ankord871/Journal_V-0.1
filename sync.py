@@ -40,6 +40,8 @@ PATHS = {
     "schedule": "/schedule/operations/get-by-date",  # ?date_filter=YYYY-MM-DD
     "visits": "/progress/operations/student-visits",  # посещаемость и оценки по парам
     "homework": "/homework/operations/list",  # ?page=1&type=0&status=N
+    "hw_submit": "/homework/operations/create",  # multipart: id, answerText, spentTimeHour, spentTimeMin, file?
+    "hw_delete": "/homework/operations/delete",  # id of submitted homework_stud
 }
 HW_STATUS_CODES = [0, 1, 2, 3]
 # какой код статуса что значит (сверь через --probe)
@@ -60,6 +62,9 @@ F = {
     "hw_deadline": ["overdue_time", "deadline", "due_date"],
     "hw_issued": ["creation_time", "issued", "created_at"],
     "hw_id": ["id", "homework_id"],
+    "hw_file": ["filename", "file_name", "file"],
+    "hw_file_path": ["file_path", "file_url", "path"],
+    "hw_comment": ["comment", "description", "text_comment"],
 }
 MARK_FIELDS = {
     "class": ["class_work_mark"],
@@ -241,6 +246,22 @@ def norm_lessons(raw, today_iso):
     return out
 
 
+def _hw_submission(item):
+    """Extract student submission block if present."""
+    sub = item.get("homework_stud") or item.get("homework_student") or item.get("submission")
+    if not isinstance(sub, dict):
+        return None
+    mark = num(pick(sub, ["mark", "grade"]))
+    return {
+        "id": pick(sub, ["id"]),
+        "answer": pick(sub, ["stud_answer", "answerText", "answer", "text"], "") or "",
+        "filename": pick(sub, ["filename", "file_name"], "") or "",
+        "file_path": str(pick(sub, ["file_path", "file_url", "tmp_file"], "") or ""),
+        "mark": mark,
+        "created": day(pick(sub, ["creation_time", "created_at"])),
+    }
+
+
 def norm_homework(raw, today_iso):
     seen = {}
     for code, items in raw["homework"]:
@@ -249,13 +270,29 @@ def norm_homework(raw, today_iso):
             topic = pick(item, F["topic"], "")
             issued = day(pick(item, F["hw_issued"]))
             deadline = day(pick(item, F["hw_deadline"]))
+            hw_id = pick(item, F["hw_id"])
+            # mark can live on the item or inside student submission
+            sub = _hw_submission(item)
             mark = num(pick(item, F["hw_mark"]))
+            if mark is None and sub:
+                mark = sub.get("mark")
             status = "checked" if mark else HW_STATUS_MAP.get(code, "todo")
             if status == "todo" and deadline and deadline < today_iso:
                 status = "overdue"
-            key = f"{subject}|{topic}|{issued}"
+            # teacher materials
+            teacher_file = pick(item, F["hw_file"], "") or ""
+            teacher_path = str(pick(item, F["hw_file_path"], "") or "")
+            comment = pick(item, F["hw_comment"], "") or ""
+            # nested comment object
+            hc = item.get("homework_comment")
+            if isinstance(hc, dict):
+                comment = comment or (pick(hc, ["text_comment", "comment", "text"], "") or "")
+                if not teacher_path:
+                    teacher_path = str(pick(hc, ["attachment_path", "attachment", "file_path"], "") or "")
+            key = f"{hw_id or subject}|{topic}|{issued}"
             seen[key] = {
                 "key": key,
+                "id": hw_id,
                 "subject": subject,
                 "topic": topic,
                 "teacher": pick(item, F["teacher"], ""),
@@ -263,6 +300,10 @@ def norm_homework(raw, today_iso):
                 "deadline": deadline,
                 "status": status,
                 "mark": mark,
+                "comment": comment,
+                "file_name": teacher_file,
+                "file_path": teacher_path,
+                "submission": sub,
             }
     out = list(seen.values())
     out.sort(key=lambda x: (x["deadline"] or "9999", x["subject"]))
@@ -434,7 +475,200 @@ def tg_send(text):
         print(f"Telegram ответил кодом {response.status_code}: {response.text[:200]}", file=sys.stderr)
 
 
+def tg_api(method, **params):
+    token = os.environ.get("TG_TOKEN")
+    if not token:
+        return None
+    response = requests.post(f"https://api.telegram.org/bot{token}/{method}", json=params, timeout=30)
+    if not response.ok:
+        print(f"Telegram {method}: {response.status_code} {response.text[:200]}", file=sys.stderr)
+        return None
+    data = response.json()
+    return data.get("result") if data.get("ok") else None
+
+
+def tg_download_file(file_id, dest_path):
+    token = os.environ.get("TG_TOKEN")
+    meta = tg_api("getFile", file_id=file_id)
+    if not meta or not meta.get("file_path"):
+        return False
+    url = f"https://api.telegram.org/file/bot{token}/{meta['file_path']}"
+    response = requests.get(url, timeout=60)
+    if not response.ok:
+        return False
+    with open(dest_path, "wb") as handle:
+        handle.write(response.content)
+    return True
+
+
 # ---------------------------------------------------------------------------
+# Сдача домашки через API журнала (секреты GitHub / env)
+# ---------------------------------------------------------------------------
+
+
+def submit_homework(session, homework_id, answer_text="", hours=0, minutes=0, file_path=None):
+    """POST /homework/operations/create — как в официальном кабинете и ботах."""
+    data = {
+        "id": str(homework_id),
+        "answerText": answer_text or "",
+        "spentTimeHour": str(int(hours)).zfill(2),
+        "spentTimeMin": str(int(minutes)).zfill(2),
+    }
+    files = None
+    handle = None
+    try:
+        if file_path and os.path.isfile(file_path):
+            handle = open(file_path, "rb")
+            files = {"file": (os.path.basename(file_path), handle, "application/octet-stream")}
+        response = session.post(
+            BASE + PATHS["hw_submit"],
+            data=data,
+            files=files,
+            timeout=60,
+        )
+    finally:
+        if handle:
+            handle.close()
+    if response.status_code in (200, 201):
+        return True, "ok"
+    return False, f"код {response.status_code}: {response.text[:300]}"
+
+
+def parse_time_spent(text):
+    """'1:30', '90', '1ч 20м' → (hours, minutes)."""
+    text = (text or "").strip().lower().replace(" ", "")
+    if not text:
+        return 0, 30
+    if ":" in text:
+        parts = text.split(":")
+        try:
+            return int(parts[0] or 0), int(parts[1] or 0)
+        except ValueError:
+            return 0, 30
+    import re
+
+    h = re.search(r"(\d+)\s*ч", text)
+    m = re.search(r"(\d+)\s*м", text)
+    if h or m:
+        return int(h.group(1) if h else 0), int(m.group(1) if m else 0)
+    try:
+        total = int(text)
+        return total // 60, total % 60
+    except ValueError:
+        return 0, 30
+
+
+def process_telegram_commands(session, data):
+    """
+    Читает новые сообщения бота и обрабатывает сдачу ДЗ.
+
+    /hw — список активных домашек с ID
+    /submit <id> [время] — сдать (текст и/или файл из того же сообщения)
+      пример: /submit 12345 1:30
+              и приложить файл или написать текст ответа
+    """
+    chat = os.environ.get("TG_CHAT_ID")
+    if not os.environ.get("TG_TOKEN") or not chat:
+        return
+
+    offset_file = ".tg_offset"
+    offset = None
+    if os.path.exists(offset_file):
+        try:
+            offset = int(open(offset_file, encoding="utf-8").read().strip())
+        except ValueError:
+            offset = None
+
+    params = {"timeout": 0, "allowed_updates": ["message"]}
+    if offset is not None:
+        params["offset"] = offset
+    updates = tg_api("getUpdates", **params) or []
+
+    hw_by_id = {str(h["id"]): h for h in data.get("homework", []) if h.get("id") is not None}
+    max_update = offset
+
+    for upd in updates:
+        max_update = max(max_update or 0, upd["update_id"] + 1)
+        msg = upd.get("message") or {}
+        if str(msg.get("chat", {}).get("id")) != str(chat):
+            continue
+        text = (msg.get("text") or msg.get("caption") or "").strip()
+        if not text and not msg.get("document") and not msg.get("photo"):
+            continue
+
+        lower = text.lower()
+        if lower.startswith("/hw") or lower == "/homeworks":
+            lines = ["<b>Домашки к сдаче</b>"]
+            active = [h for h in data.get("homework", []) if h.get("status") in ("todo", "overdue")]
+            if not active:
+                lines.append("Сейчас нечего сдавать.")
+            else:
+                for h in active[:20]:
+                    hid = h.get("id") or "?"
+                    due = fmt_date(h["deadline"]) if h.get("deadline") else "без срока"
+                    lines.append(f"• <code>{hid}</code> {esc(h['subject'])}: {esc(h['topic'])} ({due})")
+                lines.append("")
+                lines.append("Сдать: <code>/submit ID 1:30</code> + файл или текст")
+            tg_send("\n".join(lines))
+            continue
+
+        if not lower.startswith("/submit"):
+            continue
+
+        parts = text.split(None, 2)  # /submit ID [time or rest]
+        if len(parts) < 2:
+            tg_send("Формат: <code>/submit ID 1:30</code>\nID смотри в /hw или на сайте.\nМожно приложить файл и написать текст.")
+            continue
+        hw_id = parts[1].strip()
+        rest = parts[2] if len(parts) > 2 else ""
+        # rest may be "1:30" or "1:30 текст" or just text
+        hours, minutes = 0, 30
+        answer = rest
+        if rest:
+            first = rest.split(None, 1)
+            th, tm = parse_time_spent(first[0])
+            if first[0] and (":" in first[0] or first[0].isdigit() or "ч" in first[0].lower()):
+                hours, minutes = th, tm
+                answer = first[1] if len(first) > 1 else ""
+
+        file_path = None
+        tmp_name = None
+        if msg.get("document"):
+            doc = msg["document"]
+            tmp_name = doc.get("file_name") or "homework.bin"
+            file_path = f"/tmp/jt_{hw_id}_{tmp_name}"
+            if not tg_download_file(doc["file_id"], file_path):
+                tg_send("❌ Не удалось скачать файл из Telegram.")
+                continue
+        elif msg.get("photo"):
+            photo = msg["photo"][-1]
+            tmp_name = "photo.jpg"
+            file_path = f"/tmp/jt_{hw_id}_photo.jpg"
+            if not tg_download_file(photo["file_id"], file_path):
+                tg_send("❌ Не удалось скачать фото из Telegram.")
+                continue
+
+        meta = hw_by_id.get(str(hw_id))
+        title = f"{meta['subject']}: {meta['topic']}" if meta else f"ID {hw_id}"
+        ok, detail = submit_homework(session, hw_id, answer, hours, minutes, file_path)
+        if file_path and os.path.exists(file_path):
+            try:
+                os.remove(file_path)
+            except OSError:
+                pass
+        if ok:
+            tg_send(f"✅ <b>Сдано</b>\n{esc(title)}\nвремя {hours}:{str(minutes).zfill(2)}")
+        else:
+            tg_send(f"❌ Не удалось сдать «{esc(title)}»\n{esc(detail)}")
+
+    if max_update is not None:
+        # подтверждаем апдейты в Telegram (важно для GitHub Actions без постоянного диска)
+        tg_api("getUpdates", offset=max_update, timeout=0)
+        try:
+            with open(offset_file, "w", encoding="utf-8") as handle:
+                handle.write(str(max_update))
+        except OSError:
+            pass
 
 
 def probe(raw):
@@ -470,16 +704,25 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--digest", action="store_true")
     parser.add_argument("--probe", action="store_true")
+    parser.add_argument("--submit", metavar="HW_ID", help="Сдать домашку по ID из журнала")
+    parser.add_argument("--text", default="", help="Текстовый ответ к --submit")
+    parser.add_argument("--file", default="", help="Путь к файлу для --submit")
+    parser.add_argument("--time", default="0:30", help="Затраченное время ЧЧ:ММ (по умолчанию 0:30)")
+    parser.add_argument("--process-tg", action="store_true", help="Только обработать команды Telegram (/hw, /submit)")
     args = parser.parse_args()
 
     now = datetime.now(TZ)
+    session = requests.Session()
+    session.headers.update({"User-Agent": "Mozilla/5.0", "Referer": SITE + "/", "Origin": SITE})
+
     fixture = os.environ.get("JOURNAL_FIXTURE")
     if fixture:
         with open(fixture, encoding="utf-8") as handle:
             raw = json.load(handle)
+        # для submit всё равно нужен живой логин
+        if args.submit or args.process_tg:
+            login(session)
     else:
-        session = requests.Session()
-        session.headers.update({"User-Agent": "Mozilla/5.0", "Referer": SITE + "/", "Origin": SITE})
         login(session)
         raw = fetch_raw(session, now.date())
 
@@ -487,12 +730,49 @@ def main():
         probe(raw)
         return
 
-    password = env("DATA_PASSWORD")
     data = build_data(raw, now)
+
+    # Ручная сдача из CLI / GitHub Actions workflow_dispatch
+    if args.submit:
+        hours, minutes = parse_time_spent(args.time)
+        ok, detail = submit_homework(
+            session,
+            args.submit,
+            answer_text=args.text,
+            hours=hours,
+            minutes=minutes,
+            file_path=args.file or None,
+        )
+        if ok:
+            print(f"Домашка {args.submit} сдана")
+            tg_send(f"✅ <b>Сдано через sync</b>\nID <code>{esc(args.submit)}</code>")
+        else:
+            print(f"Ошибка сдачи: {detail}", file=sys.stderr)
+            tg_send(f"❌ Сдача ID <code>{esc(args.submit)}</code> не удалась\n{esc(detail)}")
+            sys.exit(1)
+        if not args.digest and not args.process_tg:
+            return
+
+    # Команды из Telegram (/hw, /submit + файл)
+    try:
+        process_telegram_commands(session, data)
+    except Exception as exc:
+        print(f"Telegram commands: {exc}", file=sys.stderr)
+
+    if args.process_tg:
+        return
+
+    password = env("DATA_PASSWORD")
     old = load_old(password)
 
     if old is None:
-        tg_send("✅ Бот подключён к журналу. Дальше буду писать о новых оценках, пропусках и домашках.")
+        tg_send(
+            "✅ Бот подключён к журналу.\n"
+            "Пишу о новых оценках, пропусках и домашках.\n\n"
+            "Сдача ДЗ из Telegram:\n"
+            "• /hw — список с ID\n"
+            "• /submit ID 1:30 — сдать (можно с файлом и текстом)"
+        )
         args.digest = True
     else:
         events = diff_events(old, data)
